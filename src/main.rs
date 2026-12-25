@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 mod crypto;
 mod defense;
 mod error;
@@ -9,7 +10,7 @@ use network::frame::{FIXED_FRAME_SIZE, PaddedFrame};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
-[tokio::main]
+#[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[AEGIS-2035] Generating post-quantum amnesic identity...");
     let identity = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY)?;
