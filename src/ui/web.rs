@@ -1,4 +1,5 @@
 use crate::crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
+use crate::crypto::cipher::SecureChannel;
 use crate::network::frame::PaddedFrame;
 use crate::state::NodeState;
 use std::sync::atomic::Ordering;
@@ -48,14 +49,14 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
             let mut parts = body.splitn(2, '|');
             let target = parts.next().unwrap_or("").trim();
             let msg = parts.next().unwrap_or("").trim();
-            if let Ok(frame) = PaddedFrame::seal(msg.as_bytes()) {
+            let ch = SecureChannel::new(&[0x35u8; 32]); if let Ok(ct) = ch.encrypt(msg.as_bytes()) { if let Ok(frame) = PaddedFrame::seal(&ct) {
                 if let Ok(mut peer) = TcpStream::connect(target).await {
                     if peer.write_all(&frame.raw).await.is_ok() {
                         st.packets_sent.fetch_add(1, Ordering::Relaxed);
                         st.push_log(format!("[TX] 1024B frame sent -> {}", target));
                     }
                 } else {
-                    st.push_log(format!("[ERR] Peer unreachable: {}", target));
+                    st.push_log(format!("[ERR] Peer unreachable: {}", target)); }
                 }
             }
         }
