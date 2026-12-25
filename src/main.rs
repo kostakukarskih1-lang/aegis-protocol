@@ -36,24 +36,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::spawn(async move {
             let mut buf = [0u8; FIXED_FRAME_SIZE];
             let ch = SecureChannel::new(&[0x35u8; 32]);
-            if stream.read_exact(&mut buf).await.is_ok() {
-                if let Ok(ct) = (PaddedFrame { raw: buf }).open() {
-                    if ct.len() >= 12 {
-                        let mut n = [0u8; 12];
-                        n.copy_from_slice(&ct[..12]);
-                        if rg.check_and_record(&n) {
-                            if let Ok(pt) = ch.decrypt(&ct) {
-                                let txt = String::from_utf8_lossy(&pt);
-                                s.push_log(format!("[RX-AEAD {}] {}", addr, txt));
-                                return;
-                            }
-                        }
-                    }
-                }
+            let ok = async {
+                stream.read_exact(&mut buf).await.ok()?;
+                let ct = (PaddedFrame { raw: buf }).open().ok()?;
+                let n: [u8; 12] = ct.get(..12)?.try_into().ok()?;
+                if !rg.check_and_record(&n) { return None; }
+                ch.decrypt(&ct).ok()
+            }.await;
+            if let Some(pt) = ok {
+                s.push_log(format!("[RX-AEAD {}] {}", addr, String::from_utf8_lossy(&pt)));
+            } else {
+                let n = s.hit_tarpit();
+                s.push_log(format!("[DEFENSE] Replay/Auth fail from {} -> Tarpit (#{})", addr, n));
+                engage_tarpit(stream, 64).await;
             }
-            let n = s.hit_tarpit();
-            s.push_log(format!("[DEFENSE] Replay/Auth fail from {} -> Tarpit (#{})", addr, n));
-            engage_tarpit(stream, 64).await;
         });
     }
 }
