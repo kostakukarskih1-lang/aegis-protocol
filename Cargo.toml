@@ -1,0 +1,16 @@
+[package]
+name = "aegis-protocol"
+version = "0.1.0"
+edition = "2021"
+description = "Decentralized P2P mesh protocol with Post-Quantum Cryptography"
+license = "MIT"
+
+[dependencies]
+tokio = { version = "1.40", features = ["full"] }
+blake3 = "1.5"
+ed25519-dalek = { version = "2.1", features = ["rand_core", "zeroize"] }
+x25519-dalek = { version = "2.0", features = ["static_secrets", "zeroize"] }
+rand = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }
+thiserror = "1.0"
+hex = "0.4"
