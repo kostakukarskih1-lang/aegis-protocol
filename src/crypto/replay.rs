@@ -5,6 +5,7 @@ pub struct ReplayGuard {
     inner: Mutex<(HashSet<[u8; 12]>, VecDeque<[u8; 12]>)>,
 }
 
+impl Default for ReplayGuard { fn default() -> Self { Self::new() } }
 impl ReplayGuard {
     pub fn new() -> Self {
         Self { inner: Mutex::new((HashSet::with_capacity(1024), VecDeque::with_capacity(1024))) }
