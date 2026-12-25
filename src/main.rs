@@ -1,17 +1,25 @@
 mod crypto;
+mod defense;
 mod error;
 mod network;
 
 use crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
-use network::frame::PaddedFrame;
+use defense::tarpit::engage_tarpit;
+use network::frame::{FIXED_FRAME_SIZE, PaddedFrame};
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpListener;
 
-[tokio::main]
+[Tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("[AEGIS-2035] Initializing amnesic node identity...");
+    println!("[AEGIS-2035] Generating post-quantum amnesic identity...");
     let identity = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY)?;
     println!("[AEGIS-2035] NodeID: {}", hex::encode(identity.node_id));
-    println!("[AEGIS-2035] PoW Nonce: {}", identity.pow_nonce);
-    let frame = PaddedFrame::seal(b"Mesh node online. Ready for P2P handshake.")?;
-    println!("[AEGIS-2035] Wire frame sealed: {} bytes", frame.raw.len());
-    Ok(())
-}
+
+    let listener = TcpListener::bind("127.0.0.1:9035").await?;
+    println!("[AEGIS-2035] Mesh node listening on 127.0.0.1:9035 (Tarpit active)");
+
+    loop {
+        let (mut stream, peer_addr) = listener.accept().await?;
+        tokio::spawn(async move {
+            let mut buf = [0u8; FIXED_FRAME_SIZE];
+            match stream.read_exact(&mut buf).await {¤(€€€€€€€€€€€€€€€=¬¡|¤€ôøì(€€€€€€€€€€€€€€€€€€€±•Ğ™É…µ”€ôA…‘‘•‘É…µ”ìÉ…Üè‰Õ˜ôì(€€€€€€€€€€€€€€€€€€€¥˜±•Ğ=¬¡Á…å±½…¤€ô™É…µ”¹½Á•¸ ¤ì(€€€€€€€€€€€€€€€€€€€€€€€ÁÉ¥¹Ñ±¸„ ‰m%Lµ5M!tY…±¥€ÄÀÈÑ™É…µ”™É½´íô€¡íô‰åÑ•Ì¤ˆ°Á••É}…‘‘È°Á…å±½…¹±•¸ ¤¤ì(€€€€€€€€€€€€€€€€€€€ô•±Í”ì(€€€€€€€€€€€€€€€€€€€€€€€ÁÉ¥¹Ñ±¸„ ‰m9Mt¹½µ…±ä‘•Ñ•Ñ•™É½´íô€´ø¹…¥¹œQ…ÉÁ¥Ğ„ˆ°Á••É}…‘‘È¤ì(€€€€€€€€€€€€€€€€€€€€€€€•¹…•}Ñ…ÉÁ¥Ğ¡ÍÑÉ•…´°€ØĞ¤¹…İ…¥Ğì(€€€€€€€€€€€€€€€€€€€ô(€€€€€€€€€€€€€€€ô(€€€€€€€€€€€€€€€ÉÈ¡|¤€ôø•¹…•}Ñ…ÉÁ¥Ğ¡ÍÑÉ•…´°€ÌÈ¤¹…İ…¥Ğ°(€€€€€€€€€€€ô(€€€€€€€ô¤ì(€€€ô)ô
