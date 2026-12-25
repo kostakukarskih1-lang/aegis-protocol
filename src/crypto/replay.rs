@@ -1,8 +1,9 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 
+type NonceCache = (HashSet<[u8; 12]>, VecDeque<[u8; 12]>);
 pub struct ReplayGuard {
-    inner: Mutex<(HashSet<[u8; 12]>, VecDeque<[u8; 12]>)>,
+    inner: Mutex<NonceCache>,
 }
 
 impl Default for ReplayGuard { fn default() -> Self { Self::new() } }
