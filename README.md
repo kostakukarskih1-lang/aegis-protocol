@@ -1,28 +1,35 @@
-# Aegis Protocol (v0.3.0)
+# Aegis Protocol (v1.0.0)
 
 [![Security & Build CI](https://github.com)](https://github.com)
 [![License: MIT](https://shields.io)](LICENSE)
 
-Zero-infrastructure, censorship-resistant P2P mesh transport layer and cryptographic engine written in Rust.
+Zero-infrastructure, censorship-resistant P2P onion mesh transport protocol and cryptographic engine written in Rust.
 
 ## Architecture
 
 ```mermaid
 graph TD
-    UI[Local Web Dashboard 127.0.0.1:8080] --> NODE[Tokio Async Mesh Node :9035]
+    UI[Cyber-SOC Web Dashboard 127.0.0.1:8080] --> NODE[Tokio Async Mesh Node :9035]
     NODE --> ID[Amnesic PoW Identity + ZeroizeOnDrop]
-    NODE --> KDF[Hybrid X25519 + BLAKE3 XOF KDF]
-    KDF --> AEAD[ChaCha20-Poly1305 AEAD Channel]
-    AEAD --> FRAME[Fixed 1024B Frame + CSPRNG Padding]
-    NODE -->|Invalid Frame| TARPIT[Active Defense Tarpit Trap]
+    NODE --> DISC[Zero-Server UDP Peer Discovery :9036]
+    NODE --> ONION[Multi-Hop Ephemeral X25519 + ChaCha20 Onion Router]
+    ONION --> REPLAY[Anti-Replay Nonce Guard]
+    REPLAY --> FRAME[Fixed 1024B Frame + CSPRNG Cover Traffic]
+    NODE -->|Auth/Replay Fail| TARPIT[Active Defense Tarpit Trap]
 ```
 
-## Security Pillars
-- **Sybil-Resistant Identity:** BLAKE3 Proof-of-Work `NodeID` generation with `ZeroizeOnDrop` memory wiping.
-- **Authenticated Encryption:** `ChaCha20-Poly1305` AEAD with hybrid `X25519` key derivation.
-- **Traffic Analysis Resistance:** Constant `1024-byte` wire frames filled with cryptographic noise.
+## Core Security Features
+- **Per-Node Ephemeral X25519 + ChaCha20-Poly1305:** Multi-hop layered onion routing with zero hardcoded keys.
+- **Sybil-Resistant Amnesic Identity:** BLAKE3 Proof-of-Work `NodeID` generation with `ZeroizeOnDrop` memory wiping.
+- **Anti-Replay Protection:** Sliding 1024-nonce cache rejecting captured duplicate frames.
+- **Traffic Analysis Resistance:** Constant `1024-byte` wire frames mixed with randomized background cover traffic.
+- **Zero-Server Peer Discovery:** Decentralized UDP beacon broadcasting public X25519 keys.
 - **Active Deception (`Tarpit`):** Stalls port scanners and malformed probes at 1 byte per 10 seconds.
-- **Local-Only Control UI:** Built-in zero-dependency web dashboard bound strictly to `127.0.0.1:8080`.
+- **Local Cyber-SOC Command Center:** Built-in zero-dependency web dashboard on `http://127.0.0.1:8080` with Mesh Radar and Panic Key Rotation.
 
-## Disclaimer
-Open-source educational and research framework for fault-tolerant networking and applied cryptography.
+## Quick Start
+```bash
+git clone https://github.com aegis-protocol
+cargo run --release
+```
+Open `http://127.0.0.1:8080` in your browser.
