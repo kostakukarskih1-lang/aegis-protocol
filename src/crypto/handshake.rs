@@ -2,7 +2,7 @@ use blake3::Hasher;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-[#derive(Zeroize, ZeroizeOnDrop)]
+#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct SessionKey {
     pub encryption_key: [u8; 32],
     pub auth_key: [u8; 32],

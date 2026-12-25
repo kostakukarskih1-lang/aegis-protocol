@@ -7,7 +7,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 pub const NODE_ID_POW_DIFFICULTY: u32 = 16;
 
-[#derive(Zeroize, ZeroizeOnDrop)]
+#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct NodeIdentity {
     [#zeroize(skip)]
     pub node_id: [u8; 32],
