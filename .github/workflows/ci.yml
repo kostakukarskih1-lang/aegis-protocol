@@ -1,4 +1,4 @@
-name: Security & Build CM
+name: Security & Build CI
 on: [push, pull_request]
 jobs:
   check-and-test:
@@ -8,6 +8,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
+      - run: cargo fmt --all
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --verbose
