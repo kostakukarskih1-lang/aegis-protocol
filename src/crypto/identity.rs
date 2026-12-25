@@ -40,7 +40,7 @@ impl NodeIdentity {
                     kx_secret,
                 });
             }
-            nonce = nonce.checked_add(1).ok_or_else(() => AegisError::CryptoFailure("PoW exhausted".to_string()))?;
+            nonce = nonce.checked_add(1).ok_or_else(|| AegisError::CryptoFailure("PoW exhausted".into()))?;
         }
     }
 
