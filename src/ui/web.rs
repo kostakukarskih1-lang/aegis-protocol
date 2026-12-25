@@ -32,16 +32,15 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
         let hits = st.tarpit_hits.load(Ordering::Relaxed);
         let sent = st.packets_sent.load(Ordering::Relaxed);
         let logs: Vec<String> = st.logs.lock().map(|g| g.iter().cloned().collect()).unwrap_or_default();
-        let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, v)| format!("{} ({}..)", k, &v[..12.min(v.len())])).collect()).unwrap_or_default();
+        let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, (id, _))| format!("{} ({}..)", k, &id[..12.min(id.len())])).collect()).unwrap_or_default();
         let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?},\"peers\":{:?}}}", nid, nonce, hits, sent, logs, peers);
         return ("application/json", json);
     }
     if req.starts_with("POST /api/rotate") {
         if let Ok(id) = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY) {
             let hex_id = hex::encode(id.node_id);
-            if let Ok(mut g) = st.node_id.lock() { *g = hex_id.clone(); }
-            if let Ok(mut g) = st.pow_nonce.lock() { *g = id.pow_nonce; }
-            st.push_log(format!("[ROTATE] New RAM Identity: {}..", &hex_id[..16]));
+            st.rotate_keys(hex_id.clone(), id.pow_nonce);
+            st.push_log(format!("[ROTATE] New X25519 + NodeID: {}..", &hex_id[..16]));
         }
         return ("application/json", "{\"ok\":true}".into());
     }
@@ -50,15 +49,17 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
             let parts: Vec<&str> = body.splitn(3, '|').collect();
             if parts.len() == 3 {
                 let (relay, target, msg) = (parts[0].trim(), parts[1].trim(), parts[2].trim());
-                let k = [0x35u8; 32];
-                let hops: Vec<(&str, &[u8; 32])> = if relay.is_empty() { vec![] } else { vec![(target, &k)] };
+                let my_pk = st.kx_public.lock().map(|g| g.to_bytes()).unwrap_or([0u8; 32]);
+                let lookup = |addr: &str| st.peers.lock().ok().and_then(|p| p.get(addr).map(|(_, pk)| *pk)).unwrap_or(my_pk);
+                let (t_pk, r_pk) = (lookup(target), lookup(relay));
+                let hops: Vec<(&str, &[u8; 32])> = if relay.is_empty() { vec![] } else { vec![(target, &r_pk)] };
                 let entry = if relay.is_empty() { target } else { relay };
-                if let Ok(ct) = build_onion(&hops, &k, msg.as_bytes()) {
+                if let Ok(ct) = build_onion(&hops, &t_pk, msg.as_bytes()) {
                     if let Ok(frame) = PaddedFrame::seal(&ct) {
                         if let Ok(mut peer) = TcpStream::connect(entry).await {
                             if peer.write_all(&frame.raw).await.is_ok() {
                                 st.packets_sent.fetch_add(1, Ordering::Relaxed);
-                                st.push_log(format!("[ONION-TX] 1024B circuit -> {} -> {}", entry, target));
+                                st.push_log(format!("[ONION-X25519] 1024B -> {} -> {}", entry, target));
                             }
                         } else { st.push_log(format!("[ERR] Entry hop unreachable: {}", entry)); }
                     }

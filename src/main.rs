@@ -38,9 +38,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let step = async {
                 stream.read_exact(&mut buf).await.ok()?;
                 let ct = (PaddedFrame { raw: buf }).open().ok()?;
-                let n: [u8; 12] = ct.get(..12)?.try_into().ok()?;
+                let n: [u8; 12] = ct.get(32..44)?.try_into().ok()?;
                 if !rg.check_and_record(&n) { return None; }
-                peel_layer(&[0x35u8; 32], &ct).ok()
+                let sec = s.kx_secret.lock().ok()?.clone();
+                peel_layer(&sec, &ct).ok()
             }.await;
             match step {
                 Some(OnionStep::Deliver { message }) => s.push_log(format!("[ONION-RX {}] {}", addr, String::from_utf8_lossy(&message))),
