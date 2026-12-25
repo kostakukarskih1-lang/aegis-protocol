@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -8,6 +8,7 @@ pub struct NodeState {
     pub tarpit_hits: AtomicUsize,
     pub packets_sent: AtomicUsize,
     pub logs: Mutex<VecDeque<String>>,
+    pub peers: Mutex<HashMap<String, String>>,
 }
 
 impl NodeState {
@@ -21,6 +22,7 @@ impl NodeState {
             tarpit_hits: AtomicUsize::new(0),
             packets_sent: AtomicUsize::new(0),
             logs: Mutex::new(logs),
+            peers: Mutex::new(HashMap::new()),
         })
     }
 
@@ -28,6 +30,14 @@ impl NodeState {
         if let Ok(mut q) = self.logs.lock() {
             if q.len() >= 30 { q.pop_front(); }
             q.push_back(msg);
+        }
+    }
+
+    pub fn register_peer(&self, addr: String, nid: String) {
+        if let Ok(mut p) = self.peers.lock() {
+            if p.insert(addr.clone(), nid.clone()).is_none() {
+                self.push_log(format!("[MESH] Discovered peer {} ({}..)", addr, &nid[..12.min(nid.len())]));
+            }
         }
     }
 

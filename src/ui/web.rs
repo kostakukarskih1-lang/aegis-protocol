@@ -32,7 +32,9 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
         let hits = st.tarpit_hits.load(Ordering::Relaxed);
         let sent = st.packets_sent.load(Ordering::Relaxed);
         let logs: Vec<String> = st.logs.lock().map(|g| g.iter().cloned().collect()).unwrap_or_default();
-        let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?}}}", nid, nonce, hits, sent, logs);
+        let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, v)| format!("{} ({}..)", k, &v[..12.min(v.len())])).collect()).unwrap_or_default();
+        let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, v)| format!("{} ({}..)", k, &v[..12.min(v.len())])).collect()).unwrap_or_default();
+        let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?},\"peers\":{:?}}}", nid, nonce, hits, sent, logs, peers);
         return ("application/json", json);
     }
     if req.starts_with("POST /api/rotate") {
