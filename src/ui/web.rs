@@ -37,7 +37,7 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
         let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?},\"peers\":{:?}}}", nid, nonce, hits, sent, logs, peers);
         return ("application/json", json);
     }
-    if req.starts_with("POST /api/rotate") {
+        let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?},\"peers\":{:?}}}", nid, nonce, hits, sent, logs, peers);
         if let Ok(id) = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY) {
             let hex_id = hex::encode(id.node_id);
             if let Ok(mut g) = st.node_id.lock() { *g = hex_id.clone(); }
