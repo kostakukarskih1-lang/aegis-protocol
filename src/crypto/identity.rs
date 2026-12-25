@@ -9,9 +9,9 @@ pub const NODE_ID_POW_DIFFICULTY: u32 = 16;
 
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct NodeIdentity {
-    [#zeroize(skip)]
+    #[zeroize(skip)]
     pub node_id: [u8; 32],
-    [#zeroize(skip)]
+    #[zeroize(skip)]
     pub pow_nonce: u64,
     signing_key: SigningKey,
     kx_secret: StaticSecret,
