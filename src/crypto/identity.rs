@@ -28,8 +28,8 @@ impl NodeIdentity {
         loop {
             let mut hasher = Hasher::new();
             hasher.update(b"AEGIS-2035-NODE-ID-V1");
-            hasher.update(verifying_bytes);
-            hasher.update(kx_public_bytes);
+            hasher.update(&verifying_bytes);
+            hasher.update(&kx_public_bytes);
             hasher.update(&nonce.to_le_bytes());
             let hash_bytes = *hasher.finalize().as_bytes();
             if Self::count_leading_zeros(&hash_bytes) >= difficulty {
