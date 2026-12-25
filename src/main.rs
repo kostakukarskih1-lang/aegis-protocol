@@ -6,17 +6,17 @@ mod network;
 mod state;
 mod ui;
 
-use crypto::cipher::SecureChannel;
 use crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
 use crypto::replay::ReplayGuard;
 use defense::tarpit::engage_tarpit;
 use network::cover::run_cover_traffic;
 use network::discovery::run_peer_discovery;
 use network::frame::{PaddedFrame, FIXED_FRAME_SIZE};
+use network::onion::{peel_layer, OnionStep};
 use state::NodeState;
 use std::sync::Arc;
-use tokio::io::AsyncReadExt;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -35,20 +35,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let rg = replay.clone();
         tokio::spawn(async move {
             let mut buf = [0u8; FIXED_FRAME_SIZE];
-            let ch = SecureChannel::new(&[0x35u8; 32]);
-            let ok = async {
+            let step = async {
                 stream.read_exact(&mut buf).await.ok()?;
                 let ct = (PaddedFrame { raw: buf }).open().ok()?;
                 let n: [u8; 12] = ct.get(..12)?.try_into().ok()?;
                 if !rg.check_and_record(&n) { return None; }
-                ch.decrypt(&ct).ok()
+                peel_layer(&[0x35u8; 32], &ct).ok()
             }.await;
-            if let Some(pt) = ok {
-                s.push_log(format!("[RX-AEAD {}] {}", addr, String::from_utf8_lossy(&pt)));
-            } else {
-                let n = s.hit_tarpit();
-                s.push_log(format!("[DEFENSE] Replay/Auth fail from {} -> Tarpit (#{})", addr, n));
-                engage_tarpit(stream, 64).await;
+            match step {
+                Some(OnionStep::Deliver { message }) => s.push_log(format!("[ONION-RX {}] {}", addr, String::from_utf8_lossy(&message))),
+                Some(OnionStep::Forward { next_hop, payload }) => {
+                    if let (Ok(frame), Ok(mut next)) = (PaddedFrame::seal(&payload), TcpStream::connect(&next_hop).await) {
+                        if next.write_all(&frame.raw).await.is_ok() {
+                            s.push_log(format!("[ONION-RELAY] Hopped 1024B -> {}", next_hop));
+                        }
+                    }
+                }
+                None => {
+                    let n = s.hit_tarpit();
+                    s.push_log(format!("[DEFENSE] Invalid/Replay from {} -> Tarpit (#{})", addr, n));
+                    engage_tarpit(stream, 64).await;
+                }
             }
         });
     }

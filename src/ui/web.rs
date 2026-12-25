@@ -1,6 +1,6 @@
-use crate::crypto::cipher::SecureChannel;
 use crate::crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
 use crate::network::frame::PaddedFrame;
+use crate::network::onion::build_onion;
 use crate::state::NodeState;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -47,19 +47,20 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
     }
     if req.starts_with("POST /api/send") {
         if let Some(body) = req.split("\r\n\r\n").nth(1) {
-            let mut parts = body.splitn(2, '|');
-            let target = parts.next().unwrap_or("").trim();
-            let msg = parts.next().unwrap_or("").trim();
-            let ch = SecureChannel::new(&[0x35u8; 32]);
-            if let Ok(ct) = ch.encrypt(msg.as_bytes()) {
-                if let Ok(frame) = PaddedFrame::seal(&ct) {
-                    if let Ok(mut peer) = TcpStream::connect(target).await {
-                        if peer.write_all(&frame.raw).await.is_ok() {
-                            st.packets_sent.fetch_add(1, Ordering::Relaxed);
-                            st.push_log(format!("[TX-AEAD] 1024B frame -> {}", target));
-                        }
-                    } else {
-                        st.push_log(format!("[ERR] Peer unreachable: {}", target));
+            let parts: Vec<&str> = body.splitn(3, '|').collect();
+            if parts.len() == 3 {
+                let (relay, target, msg) = (parts[0].trim(), parts[1].trim(), parts[2].trim());
+                let k = [0x35u8; 32];
+                let hops: Vec<(&str, &[u8; 32])> = if relay.is_empty() { vec![] } else { vec![(target, &k)] };
+                let entry = if relay.is_empty() { target } else { relay };
+                if let Ok(ct) = build_onion(&hops, &k, msg.as_bytes()) {
+                    if let Ok(frame) = PaddedFrame::seal(&ct) {
+                        if let Ok(mut peer) = TcpStream::connect(entry).await {
+                            if peer.write_all(&frame.raw).await.is_ok() {
+                                st.packets_sent.fetch_add(1, Ordering::Relaxed);
+                                st.push_log(format!("[ONION-TX] 1024B circuit -> {} -> {}", entry, target));
+                            }
+                        } else { st.push_log(format!("[ERR] Entry hop unreachable: {}", entry)); }
                     }
                 }
             }
