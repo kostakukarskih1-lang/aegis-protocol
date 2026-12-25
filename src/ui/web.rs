@@ -1,21 +1,65 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
+use crate::network::frame::PaddedFrame;
+use crate::state::NodeState;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
-pub async fn start_dashboard(node_id: String, pow_nonce: u64, tarpit_hits: Arc<AtomicUsize>) {
+const HTML: &str = include_str!("index.html");
+
+pub async fn start_dashboard(state: Arc<NodeState>) {
     if let Ok(listener) = TcpListener::bind("127.0.0.1:8080").await {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let hits = tarpit_hits.load(Ordering::Relaxed);
-            let nid = node_id.clone();
+        while let Ok((mut s, _)) = listener.accept().await {
+            let st = state.clone();
             tokio::spawn(async move {
-                let body = format!(
-                    "<!DOCTYPE html><html><head><meta charset=utf-8><meta http-equiv=refresh content=3><title>AEGIS-2035</title><style>body{{background:#0a0e14;color:#00ffcc;font-family:monospace;padding:20px}}.box{{border:1px solid #00ffcc;padding:15px;margin:10px 0;border-radius:6px;background:#111722}}</style></head><body><h2>[AEGIS-2035] LOCAL NODE CONTROL</h2><div class=box><b>NodeID:</b> {}<br><b>PoW Nonce:</b> {}</div><div class=box><b>Crypto:</b> X25519 + ChaCha20-Poly1305 + BLAKE3<br><b>Memory:</b> Amnesic ZeroizeOnDrop [ACTIVE]<br><b>Frame Padding:</b> Fixed 1024B [ACTIVE]<br><b>Tarpit Hits:</b> {}</div></body></html>",
-                    nid, pow_nonce, hits
-                );
-                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
-                let _ = stream.write_all(resp.as_bytes()).await;
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let (ctype, body) = handle_req(&req, &st).await;
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", ctype, body.len(), body);
+                let _ = s.write_all(resp.as_bytes()).await;
             });
         }
     }
+}
+
+async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
+    if req.starts_with("GET /api/status") {
+        let nid = st.node_id.lock().map(|g| g.clone()).unwrap_or_default();
+        let nonce = st.pow_nonce.lock().map(|g| *g).unwrap_or(0);
+        let hits = st.tarpit_hits.load(Ordering::Relaxed);
+        let sent = st.packets_sent.load(Ordering::Relaxed);
+        let logs: Vec<String> = st.logs.lock().map(|g| g.iter().cloned().collect()).unwrap_or_default();
+        let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?}}}", nid, nonce, hits, sent, logs);
+        return ("application/json", json);
+    }
+    if req.starts_with("POST /api/rotate") {
+        if let Ok(id) = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY) {
+            let hex_id = hex::encode(id.node_id);
+            if let Ok(mut g) = st.node_id.lock() { *g = hex_id.clone(); }
+            if let Ok(mut g) = st.pow_nonce.lock() { *g = id.pow_nonce; }
+            st.push_log(format!("[ROTATE] New RAM Identity: {}..", &hex_id[..16]));
+        }
+        return ("application/json", "{\"ok\":true}".into());
+    }
+    if req.starts_with("POST /api/send") {
+        if let Some(body) = req.split("\r\n\r\n").nth(1) {
+            let mut parts = body.splitn(2, '|');
+            let target = parts.next().unwrap_or("").trim();
+            let msg = parts.next().unwrap_or("").trim();
+            if let Ok(frame) = PaddedFrame::seal(msg.as_bytes()) {
+                if let Ok(mut peer) = TcpStream::connect(target).await {
+                    if peer.write_all(&frame.raw).await.is_ok() {
+                        st.packets_sent.fetch_add(1, Ordering::Relaxed);
+                        st.push_log(format!("[TX] 1024B frame sent -> {}", target));
+                    }
+                } else {
+                    st.push_log(format!("[ERR] Peer unreachable: {}", target));
+                }
+            }
+        }
+        return ("application/json", "{\"ok\":true}".into());
+    }
+    ("text/html; charset=utf-8", HTML.to_string())
 }

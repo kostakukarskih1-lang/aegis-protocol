@@ -3,13 +3,13 @@ mod crypto;
 mod defense;
 mod error;
 mod network;
+mod state;
 mod ui;
 
 use crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
 use defense::tarpit::engage_tarpit;
 use network::frame::{PaddedFrame, FIXED_FRAME_SIZE};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use state::NodeState;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
@@ -17,21 +17,25 @@ use tokio::net::TcpListener;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = NodeIdentity::generate_with_pow(NODE_ID_POW_DIFFICULTY)?;
     let node_hex = hex::encode(identity.node_id);
-    let hits = Arc::new(AtomicUsize::new(0));
-    tokio::spawn(ui::web::start_dashboard(node_hex.clone(), identity.pow_nonce, hits.clone()));
+    let st = NodeState::new(node_hex.clone(), identity.pow_nonce);
+    tokio::spawn(ui::web::start_dashboard(st.clone()));
     let listener = TcpListener::bind("127.0.0.1:9035").await?;
-    println!("[AEGIS-2035] Node: {} | UI: http://127.0.0.1:8080", node_hex);
+    println!("[AEGIS-2035] Command Center: http://127.0.0.1:8080 | Mesh: 127.0.0.1:9035");
     loop {
-        let (mut stream, _) = listener.accept().await?;
-        let h = hits.clone();
+        let (mut stream, addr) = listener.accept().await?;
+        let s = st.clone();
         tokio::spawn(async move {
             let mut buf = [0u8; FIXED_FRAME_SIZE];
-            if stream.read_exact(&mut buf).await.is_ok() && (PaddedFrame { raw: buf }).open().is_ok() {
-                println!("[MESH] Valid 1024B frame received");
-            } else {
-                h.fetch_add(1, Ordering::Relaxed);
-                engage_tarpit(stream, 64).await;
+            if stream.read_exact(&mut buf).await.is_ok() {
+                if let Ok(payload) = (PaddedFrame { raw: buf }).open() {
+                    let txt = String::from_utf8_lossy(&payload);
+                    s.push_log(format!("[RX {}] {}", addr, txt));
+                    return;
+                }
             }
+            let n = s.hit_tarpit();
+            s.push_log(format!("[DEFENSE] Scanner {} trapped in Tarpit (#{})", addr, n));
+            engage_tarpit(stream, 64).await;
         });
     }
 }
