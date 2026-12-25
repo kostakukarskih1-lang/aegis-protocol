@@ -21,7 +21,7 @@ impl NodeIdentity {
     pub fn generate_with_pow(difficulty: u32) -> Result<Self, AegisError> {
         let mut csprng = OsRng;
         let signing_key = SigningKey::generate(&mut csprng);
-        let kx_secret = StaticSecret::random_from_rng (&mut csprng);
+        let kx_secret = StaticSecret::random_from_rng(csprng);
         let verifying_bytes = signing_key.verifying_key().to_bytes();
         let kx_public_bytes = X25519Public::from(&kx_secret).to_bytes();
         let mut nonce: u64 = 0;
