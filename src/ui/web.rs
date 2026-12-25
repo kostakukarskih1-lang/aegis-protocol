@@ -1,5 +1,5 @@
-use crate::crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
 use crate::crypto::cipher::SecureChannel;
+use crate::crypto::identity::{NodeIdentity, NODE_ID_POW_DIFFICULTY};
 use crate::network::frame::PaddedFrame;
 use crate::state::NodeState;
 use std::sync::atomic::Ordering;
@@ -33,7 +33,6 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
         let sent = st.packets_sent.load(Ordering::Relaxed);
         let logs: Vec<String> = st.logs.lock().map(|g| g.iter().cloned().collect()).unwrap_or_default();
         let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, v)| format!("{} ({}..)", k, &v[..12.min(v.len())])).collect()).unwrap_or_default();
-        let peers: Vec<String> = st.peers.lock().map(|g| g.iter().map(|(k, v)| format!("{} ({}..)", k, &v[..12.min(v.len())])).collect()).unwrap_or_default();
         let json = format!("{{\"nid\":\"{}\",\"nonce\":{},\"hits\":{},\"sent\":{},\"logs\":{:?},\"peers\":{:?}}}", nid, nonce, hits, sent, logs, peers);
         return ("application/json", json);
     }
@@ -51,14 +50,17 @@ async fn handle_req(req: &str, st: &Arc<NodeState>) -> (&'static str, String) {
             let mut parts = body.splitn(2, '|');
             let target = parts.next().unwrap_or("").trim();
             let msg = parts.next().unwrap_or("").trim();
-            let ch = SecureChannel::new(&[0x35u8; 32]); if let Ok(ct) = ch.encrypt(msg.as_bytes()) { if let Ok(frame) = PaddedFrame::seal(&ct) {
-                if let Ok(mut peer) = TcpStream::connect(target).await {
-                    if peer.write_all(&frame.raw).await.is_ok() {
-                        st.packets_sent.fetch_add(1, Ordering::Relaxed);
-                        st.push_log(format!("[TX] 1024B frame sent -> {}", target));
+            let ch = SecureChannel::new(&[0x35u8; 32]);
+            if let Ok(ct) = ch.encrypt(msg.as_bytes()) {
+                if let Ok(frame) = PaddedFrame::seal(&ct) {
+                    if let Ok(mut peer) = TcpStream::connect(target).await {
+                        if peer.write_all(&frame.raw).await.is_ok() {
+                            st.packets_sent.fetch_add(1, Ordering::Relaxed);
+                            st.push_log(format!("[TX-AEAD] 1024B frame -> {}", target));
+                        }
+                    } else {
+                        st.push_log(format!("[ERR] Peer unreachable: {}", target));
                     }
-                } else {
-                    st.push_log(format!("[ERR] Peer unreachable: {}", target)); }
                 }
             }
         }
