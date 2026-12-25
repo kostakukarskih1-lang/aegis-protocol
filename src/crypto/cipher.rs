@@ -1,5 +1,5 @@
 use crate::error::AegisError;
-use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::Aead};
+use chacha20poly1305::{aead::Aead, ChaCha20Poly1305, KeyInit, Nonce};
 use rand::RngCore;
 
 pub struct SecureChannel {
@@ -11,8 +11,30 @@ impl SecureChannel {
         Self { cipher: ChaCha20Poly1305::new(key.into()) }
     }
 
-    pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, AegisError> {
-        let mut nonce_bytes = [0u8; 12];
-        rand::thread_rng().fill_bytes('mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let ciphertext = self.cipher.encrypt(nonce, plaintext).map_err(|_| E•¥ÍÉÉ½ÈèéÉåÁÑ½…¥±ÕÉ” ‰•¹ÉåÁÐ™…¥±•ˆ¹¥¹Ñ¼ ¤¤¤üì(€€€€€€€±•ÐµÕÐ½ÕÐ€ôY•ŒèéÝ¥Ñ¡}…Á…¥Ñä ÄÈ€¬¥Á¡•ÉÑ•áÐ¹±•¸ ¤¤ì(€€€€€€€½ÕÐ¹•áÑ•¹‘}™É½µ}Í±¥” ™¹½¹•}‰åÑ•Ì¤ì(€€€€€€€½ÕÐ¹•áÑ•¹‘}™É½µ}Í±¥” ™¥Á¡•ÉÑ•áÐ¤ì(€€€€€€€=¬¡½ÕÐ¤(€€€ô((€€€ÁÕˆ™¸‘•ÉåÁÐ ™Í•±˜°Á…­•Ðè€™mÔát¤€´øI•ÍÕ±ÐñY•ŒñÔàø°•¥ÍÉÉ½Èøì(€€€€€€€¥˜Á…­•Ð¹±•¸ ¤€ð€ÄÈìÉ•ÑÕÉ¸ÉÈ¡•¥ÍÉÉ½Èèé%¹Ù…±¥‘É…µ•M¥é”¤ìô(€€€€€€€±•Ð¹½¹”€ô9½¹”èé™É½µ}Í±¥” ™Á…­•Ñl¸¸ÄÉt¤ì(€€€€€€€Í•±˜¹¥Á¡•È¹‘•ÉåÁÐ¡¹½¹”°€™Á…­•ÑlÄÈ¸¹t¤¹µ…Á}•ÉÈ¡ñ}ð•¥ÍÉÉ½ÈèéÉåÁÑ½…¥±ÕÉ” ‰‘•ÉåÁÐ™…¥±•ˆ¹¥¹Ñ¼ ¤¤¤(€€€ô)ô()l™œ¡Ñ•ÍÐ¥t)µ½Ñ•ÍÑÌì(€€€ÕÍ”ÍÕÁ•Èè¨ì(€€€lÑ•ÍÑt(€€€™¸Ñ•ÍÑ}…•…‘}É½Õ¹‘ÑÉ¥Á}…¹‘}Ñ…µÁ•É}‘•Ñ•Ñ¥½¸ ¤ì(€€€€€€€±•Ð­•ä€ôlÁàÐÉÔàì€ÌÉtì(€€€€€€€±•Ð €ôM•ÕÉ•¡…¹¹•°èé¹•Ü ™­•ä¤ì(€€€€€€€±•ÐµÕÐ•¹Œ€ô ¹•¹ÉåÁÐ¡ˆ‰Q½ÀM•É•Ð5•Í A…å±½…ˆ¤¹Õ¹ÝÉ…À ¤ì(€€€€€€€…ÍÍ•ÉÑ}•Ä„¡ ¹‘•ÉåÁÐ ™•¹Œ¤¹Õ¹ÝÉ…À ¤°ˆ‰Q½ÀM•É•Ð5•Í A…å±½…ˆ¤ì(€€€€€€€•¹lÄÕtxô€Ááì(€€€€€€€…ÍÍ•ÉÐ„¡ ¹‘•ÉåÁÐ ™•¹Œ¤¹¥Í}•ÉÈ ¤¤ì(€€€ô)ô
+    pub fn encrypt(&self, pt: &[u8]) -> Result<Vec<u8>, AegisError> {
+        let mut nb = [0u8; 12];
+        rand::thread_rng().fill_bytes(&mut nb);
+        let ct = self.cipher.encrypt(Nonce::from_slice(&nb), pt).map_err(|_| AegisError::CryptoFailure("AEAD fail".into()))?;
+        let mut out = nb.to_vec();
+        out.extend_from_slice(&ct);
+        Ok(out)
+    }
+
+    pub fn decrypt(&self, pkt: &[u8]) -> Result<Vec<u8>, AegisError> {
+        if pkt.len() < 12 { return Err(AegisError::InvalidFrameSize); }
+        self.cipher.decrypt(Nonce::from_slice(&pkt[..12]), &pkt[12..]).map_err(|_| AegisError::CryptoFailure("AEAD fail".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn test_aead_and_tamper() {
+        let ch = SecureChannel::new(&[0x42u8; 32]);
+        let mut enc = ch.encrypt(b"Top Secret").unwrap();
+        assert_eq!(ch.decrypt(&enc).unwrap(), b"Top Secret");
+        enc[15] ^= 0xFF;
+        assert!(ch.decrypt(&enc).is_err());
+    }
+}
